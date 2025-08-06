@@ -37,9 +37,9 @@ public final class ListFunctions extends Handler {
 	}
 
 	/**
-	 * Lists all functions in the current program.
+	 * Lists all functions in the current program with source type information for confidence levels.
 	 *
-	 * @return a string containing the names and entry points of all functions
+	 * @return a string containing the names, entry points, and source types of all functions
 	 */
 	private String listFunctions() {
 		Program program = getCurrentProgram(tool);
@@ -48,9 +48,11 @@ public final class ListFunctions extends Handler {
 
 		StringBuilder result = new StringBuilder();
 		for (Function func : program.getFunctionManager().getFunctions(true)) {
-			result.append(String.format("%s at %s\n",
+			String sourceType = func.getSymbol().getSource().toString();
+			result.append(String.format("%s at %s [%s]\n",
 					func.getName(),
-					func.getEntryPoint()));
+					func.getEntryPoint(),
+					sourceType));
 		}
 
 		return result.toString();

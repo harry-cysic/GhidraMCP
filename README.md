@@ -214,6 +214,7 @@ Lastly, give your MCP connection a name for VSCode.
 - `Ghidra/Framework/Gui/lib/Gui.jar`
 2. Build with Maven by running:
 
+`export JAVA_HOME=/usr/lib/jvm/java-23-openjdk-23.0.2.0.7-1.rolling.el8.x86_64`
 `mvn clean package assembly:single`
 
 The generated zip file includes the built Ghidra plugin and its resources. These files are required for Ghidra to recognize the new extension.

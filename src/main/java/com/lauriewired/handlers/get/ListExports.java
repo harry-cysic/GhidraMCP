@@ -48,11 +48,11 @@ public final class ListExports extends Handler {
 	}
 
 	/**
-	 * Lists all exports in the current program, paginated by offset and limit.
+	 * Lists all exports in the current program with source types, paginated by offset and limit.
 	 * 
 	 * @param offset the starting index for pagination
 	 * @param limit  the maximum number of exports to return
-	 * @return a string representation of the exports, formatted for pagination
+	 * @return a string representation of the exports with source types, formatted for pagination
 	 */
 	private String listExports(int offset, int limit) {
 		Program program = getCurrentProgram(tool);
@@ -67,7 +67,8 @@ public final class ListExports extends Handler {
 			Symbol s = it.next();
 			// On older Ghidra, "export" is recognized via isExternalEntryPoint()
 			if (s.isExternalEntryPoint()) {
-				lines.add(s.getName() + " -> " + s.getAddress());
+				String sourceType = s.getSource().toString();
+				lines.add(s.getName() + " -> " + s.getAddress() + " [" + sourceType + "]");
 			}
 		}
 		return paginateList(lines, offset, limit);

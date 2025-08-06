@@ -46,11 +46,11 @@ public final class ListDefinedData extends Handler {
 	}
 
 	/**
-	 * Lists defined data in the current program, paginated by offset and limit.
+	 * Lists defined data with source types in the current program, paginated by offset and limit.
 	 * 
 	 * @param offset The starting index for pagination.
 	 * @param limit  The maximum number of items to return.
-	 * @return A string representation of the defined data, formatted for display.
+	 * @return A string representation of the defined data with source types, formatted for display.
 	 */
 	private String listDefinedData(int offset, int limit) {
 		Program program = getCurrentProgram(tool);
@@ -65,10 +65,19 @@ public final class ListDefinedData extends Handler {
 				if (block.contains(data.getAddress())) {
 					String label = data.getLabel() != null ? data.getLabel() : "(unnamed)";
 					String valRepr = data.getDefaultValueRepresentation();
-					lines.add(String.format("%s: %s = %s",
+					
+					// Get source type from primary symbol at this address
+					String sourceType = "NONE";
+					var symbol = program.getSymbolTable().getPrimarySymbol(data.getAddress());
+					if (symbol != null) {
+						sourceType = symbol.getSource().toString();
+					}
+					
+					lines.add(String.format("%s: %s = %s [%s]",
 							data.getAddress(),
 							escapeNonAscii(label),
-							escapeNonAscii(valRepr)));
+							escapeNonAscii(valRepr),
+							sourceType));
 				}
 			}
 		}

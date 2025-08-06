@@ -195,7 +195,7 @@ public final class SetFunctionPrototype extends Handler {
 
 	/**
 	 * Parse the function signature from the prototype string and apply it to the
-	 * function
+	 * function, protecting names from the original symbol table
 	 *
 	 * @param program      The current program
 	 * @param addr         The address of the function
@@ -208,6 +208,10 @@ public final class SetFunctionPrototype extends Handler {
 		// Use ApplyFunctionSignatureCmd to parse and apply the signature
 		int txProto = program.startTransaction("Set function prototype");
 		try {
+			// Get the function to check if name should be protected
+			Function func = program.getListing().getFunctionContaining(addr);
+			boolean protectName = func != null && func.getSymbol().getSource() == SourceType.IMPORTED;
+			
 			// Get data type manager
 			DataTypeManager dtm = program.getDataTypeManager();
 
@@ -229,6 +233,26 @@ public final class SetFunctionPrototype extends Handler {
 				return;
 			}
 
+			// If the function name is protected, preserve the original name
+			if (protectName && func != null) {
+				String originalName = func.getName();
+				
+				// Create a new signature with the original name preserved
+				ghidra.program.model.data.FunctionDefinitionDataType protectedSig = 
+					new ghidra.program.model.data.FunctionDefinitionDataType(originalName, dtm);
+				
+				// Copy the return type and arguments from the parsed signature
+				protectedSig.setReturnType(sig.getReturnType());
+				protectedSig.setArguments(sig.getArguments());
+				if (sig.hasVarArgs()) {
+					protectedSig.setVarArgs(true);
+				}
+				
+				sig = protectedSig;
+				errorMessage.append("Function name protected (from original symbol table). ");
+				Msg.info(this, "Protected function name '" + originalName + "' from renaming");
+			}
+
 			// Create and apply the command
 			ghidra.app.cmd.function.ApplyFunctionSignatureCmd cmd = new ghidra.app.cmd.function.ApplyFunctionSignatureCmd(
 					addr, sig, SourceType.USER_DEFINED);
@@ -238,7 +262,11 @@ public final class SetFunctionPrototype extends Handler {
 
 			if (cmdResult) {
 				success.set(true);
-				Msg.info(this, "Successfully applied function signature");
+				String msg = "Successfully applied function signature";
+				if (protectName) {
+					msg += " (name protected)";
+				}
+				Msg.info(this, msg);
 			} else {
 				String msg = "Command failed: " + cmd.getStatusMsg();
 				errorMessage.append(msg);

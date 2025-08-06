@@ -120,6 +120,13 @@ public final class RenameVariable extends Handler {
 			return "Variable not found";
 		}
 
+		// Check if the variable name comes from a reliable source (debug info, imports)
+		if (highSymbol.getSymbol() != null && 
+			highSymbol.getSymbol().getSource() == SourceType.IMPORTED) {
+			return "Protected: Cannot rename variable '" + oldVarName + 
+					"' - name comes from reliable source (debug information/imported symbols are protected)";
+		}
+
 		boolean commitRequired = checkFullCommit(highSymbol, highFunction);
 
 		final HighSymbol finalHighSymbol = highSymbol;

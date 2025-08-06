@@ -46,11 +46,11 @@ public final class ListImports extends Handler {
 	}
 
 	/**
-	 * Lists all external symbols (imports) in the current program, paginated.
+	 * Lists all external symbols (imports) with source types in the current program, paginated.
 	 *
 	 * @param offset the starting index for pagination.
 	 * @param limit  the maximum number of results to return.
-	 * @return a string containing the paginated list of imports.
+	 * @return a string containing the paginated list of imports with source types.
 	 */
 	private String listImports(int offset, int limit) {
 		Program program = getCurrentProgram(tool);
@@ -59,7 +59,8 @@ public final class ListImports extends Handler {
 
 		List<String> lines = new ArrayList<>();
 		for (Symbol symbol : program.getSymbolTable().getExternalSymbols()) {
-			lines.add(symbol.getName() + " -> " + symbol.getAddress());
+			String sourceType = symbol.getSource().toString();
+			lines.add(symbol.getName() + " -> " + symbol.getAddress() + " [" + sourceType + "]");
 		}
 		return paginateList(lines, offset, limit);
 	}

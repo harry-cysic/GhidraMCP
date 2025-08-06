@@ -25,7 +25,7 @@ import static ghidra.program.util.GhidraProgramUtilities.getCurrentProgram;
 
 /**
  * Handler for creating a new struct in Ghidra.
- * Expects parameters: name, category (optional), size (optional), members (optional JSON array).
+ * Expects parameters: name, size (optional), members (optional JSON array).
  * Members should be in the format: [{"name": "member1", "type": "int", "offset": 0, "comment": "Member 1"}, ...]
  */
 public final class CreateStruct extends Handler {
@@ -48,7 +48,7 @@ public final class CreateStruct extends Handler {
 	public void handle(HttpExchange exchange) throws IOException {
 		Map<String, String> params = parsePostParams(exchange);
 		String name = params.get("name");
-		String category = params.get("category");
+
 		long size = parseIntOrDefault(params.get("size"), 0);
 		String membersJson = params.get("members"); // Optional
 
@@ -56,7 +56,7 @@ public final class CreateStruct extends Handler {
 			sendResponse(exchange, "Struct name is required");
 			return;
 		}
-		sendResponse(exchange, createStruct(name, category, (int) size, membersJson));
+		sendResponse(exchange, createStruct(name, (int) size, membersJson));
 	}
 
 	/**
@@ -69,7 +69,7 @@ public final class CreateStruct extends Handler {
 	 * @param membersJson JSON array of struct members (optional).
 	 * @return A message indicating success or failure of the operation.
 	 */
-	private String createStruct(String name, String category, int size, String membersJson) {
+	private String createStruct(String name, int size, String membersJson) {
 		Program program = getCurrentProgram(tool);
 		if (program == null)
 			return "No program loaded";
@@ -81,16 +81,16 @@ public final class CreateStruct extends Handler {
 				boolean success = false;
 				try {
 					DataTypeManager dtm = program.getDataTypeManager();
-					CategoryPath path = new CategoryPath(category == null ? "/" : category);
+					CategoryPath path = new CategoryPath("/");
 
 					if (dtm.getDataType(path, name) != null) {
-						result.set("Error: Struct " + name + " already exists in category " + path);
+						result.set("Error: Struct " + name + " already exists");
 						return;
 					}
 					StructureDataType newStruct = new StructureDataType(path, name, size, dtm);
 
 					StringBuilder responseBuilder = new StringBuilder(
-							"Struct " + name + " created successfully in category " + path);
+							"Struct " + name + " created successfully");
 
 					if (membersJson != null && !membersJson.isEmpty()) {
 						Gson gson = new Gson();
@@ -107,14 +107,14 @@ public final class CreateStruct extends Handler {
 							}
 
 							if (member.offset != -1) {
-								newStruct.insertAtOffset((int) member.offset, memberDt, -1, member.name,
+								newStruct.replaceAtOffset((int) member.offset, memberDt, -1, member.name,
 										member.comment);
 							} else {
 								newStruct.add(memberDt, member.name, member.comment);
 							}
 							membersAdded++;
 						}
-						responseBuilder.append("\nAdded ").append(membersAdded).append(" members.");
+						responseBuilder.append("\nDefined ").append(membersAdded).append(" members.");
 					}
 					dtm.addDataType(newStruct, DataTypeConflictHandler.DEFAULT_HANDLER);
 					result.set(responseBuilder.toString());

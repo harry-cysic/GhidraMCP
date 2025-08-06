@@ -12,7 +12,7 @@ import javax.swing.*;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+
 
 import static com.lauriewired.util.ParseUtils.parsePostParams;
 import static com.lauriewired.util.ParseUtils.sendResponse;
@@ -42,45 +42,62 @@ public final class RenameFunction extends Handler {
 	@Override
 	public void handle(HttpExchange exchange) throws IOException {
 		Map<String, String> params = parsePostParams(exchange);
-		String response = rename(params.get("oldName"), params.get("newName"))
-				? "Renamed successfully"
-				: "Rename failed";
+		String response = rename(params.get("oldName"), params.get("newName"));
 		sendResponse(exchange, response);
 	}
 
 	/**
 	 * Renames a function in the current program.
+	 * Functions with names from the original symbol table (IMPORTED source) are protected and cannot be renamed.
 	 *
 	 * @param oldName the current name of the function
 	 * @param newName the new name to set for the function
-	 * @return true if the rename was successful, false otherwise
+	 * @return result message indicating success, protection, or failure
 	 */
-	private boolean rename(String oldName, String newName) {
+	private String rename(String oldName, String newName) {
 		Program program = getCurrentProgram(tool);
 		if (program == null)
-			return false;
+			return "No program loaded";
 
-		AtomicBoolean successFlag = new AtomicBoolean(false);
+		final StringBuilder result = new StringBuilder();
 		try {
 			SwingUtilities.invokeAndWait(() -> {
 				int tx = program.startTransaction("Rename function via HTTP");
+				boolean success = false;
 				try {
+					Function foundFunc = null;
 					for (Function func : program.getFunctionManager().getFunctions(true)) {
 						if (func.getName().equals(oldName)) {
-							func.setName(newName, SourceType.USER_DEFINED);
-							successFlag.set(true);
+							foundFunc = func;
 							break;
 						}
 					}
+					
+					if (foundFunc == null) {
+						result.append("Function '" + oldName + "' not found");
+						return;
+					}
+					
+					// Check if the function name comes from the original symbol table
+					if (foundFunc.getSymbol().getSource() == SourceType.IMPORTED) {
+						result.append("Protected: Cannot rename function '" + oldName + 
+								"' - name comes from original symbol table (imported symbols are protected)");
+						return;
+					}
+					
+					foundFunc.setName(newName, SourceType.USER_DEFINED);
+					result.append("Successfully renamed function '" + oldName + "' to '" + newName + "'");
+					success = true;
 				} catch (Exception e) {
+					result.append("Error renaming function: " + e.getMessage());
 					Msg.error(this, "Error renaming function", e);
 				} finally {
-					program.endTransaction(tx, successFlag.get());
+					program.endTransaction(tx, success);
 				}
 			});
 		} catch (InterruptedException | InvocationTargetException e) {
-			Msg.error(this, "Failed to execute rename on Swing thread", e);
+			return "Failed to execute rename on Swing thread: " + e.getMessage();
 		}
-		return successFlag.get();
+		return result.toString();
 	}
 }

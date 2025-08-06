@@ -12,7 +12,7 @@ import ghidra.util.Msg;
 import javax.swing.*;
 import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+
 
 import static com.lauriewired.util.ParseUtils.parsePostParams;
 import static com.lauriewired.util.ParseUtils.sendResponse;
@@ -42,64 +42,80 @@ public final class RenameFunctionByAddress extends Handler {
 		Map<String, String> params = parsePostParams(exchange);
 		String functionAddress = params.get("function_address");
 		String newName = params.get("new_name");
-		boolean success = renameFunctionByAddress(functionAddress, newName);
-		sendResponse(exchange, success ? "Function renamed successfully" : "Failed to rename function");
+		String response = renameFunctionByAddress(functionAddress, newName);
+		sendResponse(exchange, response);
 	}
 
 	/**
-	 * Renames a function by its address
+	 * Renames a function by its address.
+	 * Protects functions with names from the original symbol table (IMPORTED source).
 	 *
 	 * @param functionAddrStr the address of the function as a string
 	 * @param newName         the new name for the function
-	 * @return true if the rename was successful, false otherwise
+	 * @return result message indicating success, protection, or failure
 	 */
-	private boolean renameFunctionByAddress(String functionAddrStr, String newName) {
+	private String renameFunctionByAddress(String functionAddrStr, String newName) {
 		Program program = getCurrentProgram(tool);
 		if (program == null)
-			return false;
+			return "No program loaded";
 		if (functionAddrStr == null || functionAddrStr.isEmpty() ||
 				newName == null || newName.isEmpty()) {
-			return false;
+			return "Invalid parameters: function_address and new_name are required";
 		}
 
-		AtomicBoolean success = new AtomicBoolean(false);
+		final StringBuilder result = new StringBuilder();
 
 		try {
 			SwingUtilities.invokeAndWait(() -> {
-				performFunctionRename(program, functionAddrStr, newName, success);
+				performFunctionRename(program, functionAddrStr, newName, result);
 			});
 		} catch (InterruptedException | InvocationTargetException e) {
-			Msg.error(this, "Failed to execute rename function on Swing thread", e);
+			return "Failed to execute rename function on Swing thread: " + e.getMessage();
 		}
 
-		return success.get();
+		return result.toString();
 	}
 
 	/**
-	 * Performs the function renaming operation on the Swing thread
+	 * Performs the function renaming operation on the Swing thread.
+	 * Protects functions with names from the original symbol table (IMPORTED source).
 	 *
 	 * @param program         the current program
 	 * @param functionAddrStr the address of the function as a string
 	 * @param newName         the new name for the function
-	 * @param success         an AtomicBoolean to indicate success or failure
+	 * @param result          StringBuilder to store the result message
 	 */
-	private void performFunctionRename(Program program, String functionAddrStr, String newName, AtomicBoolean success) {
+	private void performFunctionRename(Program program, String functionAddrStr, String newName, StringBuilder result) {
 		int tx = program.startTransaction("Rename function by address");
+		boolean success = false;
 		try {
 			Address addr = program.getAddressFactory().getAddress(functionAddrStr);
+			if (addr == null) {
+				result.append("Invalid address: " + functionAddrStr);
+				return;
+			}
+			
 			Function func = program.getListing().getFunctionContaining(addr);
-
 			if (func == null) {
-				Msg.error(this, "Could not find function at address: " + functionAddrStr);
+				result.append("No function found at address: " + functionAddrStr);
+				return;
+			}
+
+			// Check if the function name comes from the original symbol table
+			if (func.getSymbol().getSource() == SourceType.IMPORTED) {
+				result.append("Protected: Cannot rename function '" + func.getName() + 
+						"' at " + functionAddrStr + " - name comes from original symbol table (imported symbols are protected)");
 				return;
 			}
 
 			func.setName(newName, SourceType.USER_DEFINED);
-			success.set(true);
+			result.append("Successfully renamed function at " + functionAddrStr + " to '" + newName + "'");
+			success = true;
 		} catch (Exception e) {
+			result.append("Error renaming function: " + e.getMessage());
 			Msg.error(this, "Error renaming function by address", e);
 		} finally {
-			program.endTransaction(tx, success.get());
+			program.endTransaction(tx, success);
 		}
 	}
 }

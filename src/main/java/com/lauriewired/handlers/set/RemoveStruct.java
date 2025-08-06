@@ -19,23 +19,23 @@ import ghidra.program.model.data.CategoryPath;
 import static ghidra.program.util.GhidraProgramUtilities.getCurrentProgram;
 
 /**
- * Handler for clearing the contents of a structure in Ghidra.
- * This handler processes requests to clear a specified structure by name and
- * category.
+ * Handler for removing an entire structure from the data type manager in Ghidra.
+ * This handler processes requests to completely remove a specified structure by name and
+ * category, which is more commonly needed than just clearing struct contents.
  */
-public final class ClearStruct extends Handler {
+public final class RemoveStruct extends Handler {
 	/**
-	 * Constructs a new ClearStruct handler.
+	 * Constructs a new RemoveStruct handler.
 	 *
 	 * @param tool the PluginTool instance to use for program operations
 	 */
-	public ClearStruct(PluginTool tool) {
-		super(tool, "/clear_struct");
+	public RemoveStruct(PluginTool tool) {
+		super(tool, "/remove_struct");
 	}
 
 	/**
-	 * Handles HTTP requests to clear a structure.
-	 * Expects POST parameters: struct_name (required), category (optional).
+	 * Handles HTTP requests to remove a structure.
+	 * Expects POST parameters: struct_name (required).
 	 *
 	 * @param exchange the HttpExchange object containing the request
 	 * @throws IOException if an I/O error occurs
@@ -44,22 +44,21 @@ public final class ClearStruct extends Handler {
 	public void handle(HttpExchange exchange) throws IOException {
 		Map<String, String> params = parsePostParams(exchange);
 		String structName = params.get("struct_name");
-		String category = params.get("category");
+
 		if (structName == null) {
 			sendResponse(exchange, "struct_name is required");
 			return;
 		}
-		sendResponse(exchange, clearStruct(structName, category));
+		sendResponse(exchange, removeStruct(structName));
 	}
 
 	/**
-	 * Clears the contents of a structure.
+	 * Removes an entire structure from the data type manager.
 	 *
-	 * @param structName the name of the structure to clear
-	 * @param category   the category of the structure
+	 * @param structName the name of the structure to remove
 	 * @return a message indicating the result of the operation
 	 */
-	private String clearStruct(String structName, String category) {
+	private String removeStruct(String structName) {
 		Program program = getCurrentProgram(tool);
 		if (program == null)
 			return "No program loaded";
@@ -67,33 +66,33 @@ public final class ClearStruct extends Handler {
 		final AtomicReference<String> result = new AtomicReference<>();
 		try {
 			SwingUtilities.invokeAndWait(() -> {
-				int txId = program.startTransaction("Clear Struct");
+				int txId = program.startTransaction("Remove Struct");
 				boolean success = false;
 				try {
 					DataTypeManager dtm = program.getDataTypeManager();
-					CategoryPath path = new CategoryPath(category == null ? "/" : category);
+					CategoryPath path = new CategoryPath("/");
 					DataType dt = dtm.getDataType(path, structName);
 					if (dt == null || !(dt instanceof Structure)) {
-						result.set("Error: Struct " + structName + " not found in category " + path);
+						result.set("Error: Struct " + structName + " not found");
 						return;
 					}
-					Structure struct = (Structure) dt;
-					if (struct.isNotYetDefined()) {
-						result.set("Struct " + structName + " is empty, nothing to clear.");
-						success = true; // Not an error state
-						return;
+					
+					// Remove the entire structure from the data type manager
+					boolean removed = dtm.remove(dt, null);
+					if (removed) {
+						result.set("Struct " + structName + " successfully removed");
+						success = true;
+					} else {
+						result.set("Error: Failed to remove struct " + structName + " - it may be in use by other data types");
 					}
-					struct.deleteAll();
-					result.set("Struct " + structName + " cleared.");
-					success = true;
 				} catch (Exception e) {
-					result.set("Error: Failed to clear struct: " + e.getMessage());
+					result.set("Error: Failed to remove struct: " + e.getMessage());
 				} finally {
 					program.endTransaction(txId, success);
 				}
 			});
 		} catch (InterruptedException | InvocationTargetException e) {
-			return "Error: Failed to execute clear struct on Swing thread: " + e.getMessage();
+			return "Error: Failed to execute remove struct on Swing thread: " + e.getMessage();
 		}
 		return result.get();
 	}

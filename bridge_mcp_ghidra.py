@@ -27,17 +27,20 @@ ghidra_server_url = DEFAULT_GHIDRA_SERVER
 # Initialize ghidra_request_timeout with default value
 ghidra_request_timeout = DEFAULT_REQUEST_TIMEOUT
 
-def safe_get(endpoint: str, params: dict = None) -> list:
+def safe_get(endpoint: str, params: dict = None, timeout: int = None) -> list:
     """
     Perform a GET request with optional query parameters.
     """
     if params is None:
         params = {}
+    
+    if timeout is None:
+        timeout = ghidra_request_timeout
 
     url = urljoin(ghidra_server_url, endpoint)
 
     try:
-        response = requests.get(url, params=params, timeout=ghidra_request_timeout)
+        response = requests.get(url, params=params, timeout=timeout)
         response.encoding = 'utf-8'
         if response.ok:
             return response.text.splitlines()
@@ -65,6 +68,10 @@ def safe_post(endpoint: str, data: dict | str) -> str:
 def list_methods(offset: int = 0, limit: int = 100) -> list:
     """
     List all function names in the program with pagination.
+    Now includes source type information for confidence levels:
+    - [IMPORTED] = High confidence (from original symbol table)
+    - [USER_DEFINED] = Medium confidence (analyst-created)
+    - [DEFAULT] = Low confidence (Ghidra-generated names like FUN_004010a0)
     """
     return safe_get("methods", {"offset": offset, "limit": limit})
 
@@ -86,6 +93,14 @@ def decompile_function(name: str) -> str:
 def rename_function(old_name: str, new_name: str) -> str:
     """
     Rename a function by its current name to a new user-defined name.
+    Functions from the original symbol table are protected and cannot be renamed.
+    
+    Args:
+        old_name: Current name of the function
+        new_name: New name to set for the function
+        
+    Returns:
+        A status message indicating success, protection, or failure.
     """
     return safe_post("renameFunction", {"oldName": old_name, "newName": new_name})
 
@@ -93,8 +108,31 @@ def rename_function(old_name: str, new_name: str) -> str:
 def rename_data(address: str, new_name: str) -> str:
     """
     Rename a data label at the specified address.
+    Data labels from the original symbol table are protected and cannot be renamed.
+    
+    Args:
+        address: Address of the data to rename
+        new_name: New name for the data
+        
+    Returns:
+        A status message indicating success, protection, or failure.
     """
     return safe_post("renameData", {"address": address, "newName": new_name})
+
+@mcp.tool()
+def retype_data(address: str, data_type: str) -> str:
+    """
+    Set the data type for global data at the specified address.
+    Creates data if none exists at the address, or updates existing data type.
+    
+    Args:
+        address: Address of the data to retype (e.g., "0x401000")
+        data_type: New data type name (e.g., "int", "char*", "MyStruct")
+        
+    Returns:
+        A status message indicating success or failure.
+    """
+    return safe_post("retypeData", {"address": address, "dataType": data_type})
 
 @mcp.tool()
 def list_segments(offset: int = 0, limit: int = 100) -> list:
@@ -107,6 +145,10 @@ def list_segments(offset: int = 0, limit: int = 100) -> list:
 def list_imports(offset: int = 0, limit: int = 100) -> list:
     """
     List imported symbols in the program with pagination.
+    Now includes source type information for confidence levels:
+    - [IMPORTED] = High confidence (from original symbol table)
+    - [USER_DEFINED] = Medium confidence (analyst-created)
+    - [DEFAULT] = Low confidence (Ghidra-generated)
     """
     return safe_get("imports", {"offset": offset, "limit": limit})
 
@@ -114,6 +156,10 @@ def list_imports(offset: int = 0, limit: int = 100) -> list:
 def list_exports(offset: int = 0, limit: int = 100) -> list:
     """
     List exported functions/symbols with pagination.
+    Now includes source type information for confidence levels:
+    - [IMPORTED] = High confidence (from original symbol table)
+    - [USER_DEFINED] = Medium confidence (analyst-created)
+    - [DEFAULT] = Low confidence (Ghidra-generated)
     """
     return safe_get("exports", {"offset": offset, "limit": limit})
 
@@ -128,6 +174,11 @@ def list_namespaces(offset: int = 0, limit: int = 100) -> list:
 def list_data_items(offset: int = 0, limit: int = 100) -> list:
     """
     List defined data labels and their values with pagination.
+    Now includes source type information for confidence levels:
+    - [IMPORTED] = High confidence (from original symbol table)
+    - [USER_DEFINED] = Medium confidence (analyst-created)
+    - [DEFAULT] = Low confidence (Ghidra-generated)
+    - [NONE] = No symbol defined at this address
     """
     return safe_get("data", {"offset": offset, "limit": limit})
 
@@ -144,6 +195,15 @@ def search_functions_by_name(query: str, offset: int = 0, limit: int = 100) -> l
 def rename_variable(function_name: str, old_name: str, new_name: str) -> str:
     """
     Rename a local variable within a function.
+    Variables from debug information are protected and cannot be renamed.
+    
+    Args:
+        function_name: Name of the function containing the variable
+        old_name: Current name of the variable
+        new_name: New name for the variable
+        
+    Returns:
+        A status message indicating success, protection, or failure.
     """
     return safe_post("renameVariable", {
         "functionName": function_name,
@@ -175,9 +235,26 @@ def get_current_function() -> str:
 @mcp.tool()
 def list_functions() -> list:
     """
-    List all functions in the database.
+    List all functions in the database with source type information.
+    Now includes source type information for confidence levels:
+    - [IMPORTED] = High confidence (from original symbol table)
+    - [USER_DEFINED] = Medium confidence (analyst-created)
+    - [DEFAULT] = Low confidence (Ghidra-generated names like FUN_004010a0)
     """
     return safe_get("list_functions")
+
+@mcp.tool()
+def list_types() -> list:
+    """
+    List all data types available in the data type manager.
+    Shows built-in types, imported types, and user-defined structures.
+    Each type shows its name, display name, and category path.
+    
+    Returns:
+        A list of strings containing type information in the format:
+        "TypeName (DisplayName) [category]"
+    """
+    return safe_get("list_types")
 
 @mcp.tool()
 def decompile_function_by_address(address: str) -> str:
@@ -211,13 +288,27 @@ def set_disassembly_comment(address: str, comment: str) -> str:
 def rename_function_by_address(function_address: str, new_name: str) -> str:
     """
     Rename a function by its address.
+    Functions from the original symbol table are protected and cannot be renamed.
+    
+    Args:
+        function_address: Address of the function to rename
+        new_name: New name for the function
+        
+    Returns:
+        A status message indicating success, protection, or failure.
     """
     return safe_post("rename_function_by_address", {"function_address": function_address, "new_name": new_name})
 
 @mcp.tool()
 def set_function_prototype(function_address: str, prototype: str) -> str:
     """
-    Set a function's prototype.
+    Set a function's prototype including return type, parameter names and types.
+    Function names from the original symbol table are protected and will not be changed.
+    Return type and parameter information will still be applied even if the name is protected.
+    
+    Example: set_function_prototype("0x00401000", "int malloc(size_t size)")
+    - If "malloc" is from original symbol table: name stays "malloc", return type and params applied
+    - If function name is user-defined: entire prototype applied including any name change
     """
     return safe_post("set_function_prototype", {"function_address": function_address, "prototype": prototype})
 
@@ -274,6 +365,43 @@ def get_function_xrefs(name: str, offset: int = 0, limit: int = 100) -> list:
     return safe_get("function_xrefs", {"name": name, "offset": offset, "limit": limit})
 
 @mcp.tool()
+def find_uses_of_struct_member(struct_name: str, member_name: str, offset: int = 0, limit: int = 100) -> list:
+    """
+    Find all uses of a specific member of a structure by analyzing decompiled code.
+    This searches through all functions for member accesses including function parameters,
+    local variables, and dynamic allocations - not just global typed data.
+    
+    Args:
+        struct_name: Name of the structure containing the member
+        member_name: Name of the member within the structure
+        offset: Pagination offset (default: 0)
+        limit: Maximum number of uses to return (default: 100)
+        
+    Returns:
+        List of uses of the specified struct member with context including:
+        - Function name and address where the use occurs
+        - Line number in decompiled code
+        - The actual source line containing the member access
+        - Access pattern (dot notation, arrow notation, or dereference)
+        
+    Note:
+        This method decompiles all functions in the program with extended timeouts 
+        to find member uses, so it may take considerable time for large programs. 
+        The operation has a 1-minute timeout limit. It finds uses through:
+        - Direct member access: variable.member_name
+        - Pointer member access: variable->member_name  
+        - Dereference access: (*variable).member_name
+    """
+    # Use extended timeout for comprehensive struct member analysis
+    # This operation can take a very long time for large programs
+    return safe_get("find_uses_of_struct_member", {
+        "struct_name": struct_name, 
+        "member_name": member_name, 
+        "offset": offset, 
+        "limit": limit
+    }, timeout=60)  # 1 minute timeout
+
+@mcp.tool()
 def list_strings(offset: int = 0, limit: int = 2000, filter: str = None) -> list:
     """
     List all defined strings in the program with their addresses.
@@ -292,86 +420,160 @@ def list_strings(offset: int = 0, limit: int = 2000, filter: str = None) -> list
     return safe_get("strings", params)
 
 @mcp.tool()
-def create_struct(name: str, category: str = None, size: int = 0, members: list = None) -> str:
+def create_struct(name: str, size: int = 0, members: list = None) -> str:
     """
-    Create a new structure.
+    Create a new structure with the exact size specified.
     
     Args:
         name: The name of the new structure.
-        category: The category path for the structure (e.g., /my_structs). Defaults to root.
-        size: The initial size of the structure.
-        members: A list of member dictionaries to add to the new struct.
+        size: The exact size of the structure in bytes. The final struct will be exactly this size.
+        members: A list of member dictionaries to define within the struct boundaries.
                  Each dict should have 'name', 'type', and optionally 'offset' and 'comment'.
                  The 'type' should be a builtin C datatype or a structure name defined in Ghidra data type manager.
                  Pointers are specified with asterisk, e.g. void*, int* or PCSTR, PVOID for Windows types
                  Example: [{"name": "field1", "type": "int", "offset": 0, "comment": "my field"}]
                  
+                 When 'offset' is specified, the member is defined at that specific offset within the struct.
+                 When 'offset' is not specified, the member is appended, which may expand the struct size.
+                 
     Returns:
         A status message indicating success or failure.
+        
+    Note:
+        The resulting struct will be exactly the specified 'size'. Members with offsets are defined
+        within the struct boundaries without expanding its size. This is ideal for reverse engineering
+        where you know the struct size from malloc analysis and want to define members within it.
     """
     data = {"name": name, "size": str(size)}
-    if category:
-        data["category"] = category
     if members:
         data["members"] = json.dumps(members)
     return safe_post("create_struct", data)
 
 @mcp.tool()
-def add_struct_members(struct_name: str, members: list, category: str = None) -> str:
+def define_struct_member(struct_name: str, member_name: str, member_type: str, offset: int, comment: str = None) -> str:
     """
-    Add a member to an existing structure.
+    Define a member in an existing structure at a specified offset.
+    This method defines what's at specific offsets within a predetermined struct size.
+    This is designed for reverse engineering workflows where struct size is predetermined
+    and members are discovered during analysis.
     
     Args:
         struct_name: The name of the structure to modify.
-        members: A list of member dictionaries to add to the new struct.
-                 Each dict should have 'name', 'type', and optionally 'offset' and 'comment'.
-                 The 'type' should be a builtin C datatype or a structure name defined in Ghidra data type manager.
-                 Pointers are specified with asterisk, e.g. void*, int* or PCSTR, PVOID for Windows types
-                 Example: [{"name": "field1", "type": "int", "offset": 0, "comment": "my field"}]
-        category: The category path for the structure. Defaults to root.
+        member_name: The name of the member to define at the specified offset.
+        member_type: The type of the member (builtin C datatype or structure name defined in Ghidra data type manager).
+                     Pointers are specified with asterisk, e.g. void*, int* or PCSTR, PVOID for Windows types.
+        offset: The byte offset within the structure where this member should be placed.
+        comment: Optional comment for the member.
         
     Returns:
         A status message indicating success or failure.
+        
+    Note:
+        - If no member exists at the specified offset, a new member will be defined there.
+        - If a member already exists at the offset, it will be replaced with the new definition.
+        - The struct size will not change - this only defines members within existing struct boundaries.
     """
-
-    data = {"struct_name": struct_name, "members": json.dumps(members)}
-    if category:
-        data["category"] = category
-    return safe_post("add_struct_members", data)
+    
+    member = {
+        "name": member_name,
+        "type": member_type,
+        "offset": offset
+    }
+    if comment:
+        member["comment"] = comment
+    
+    data = {
+        "struct_name": struct_name, 
+        "member": json.dumps(member)
+    }
+    return safe_post("define_struct_member", data)
 
 @mcp.tool()
-def clear_struct(struct_name: str, category: str = None) -> str:
+def remove_struct(struct_name: str) -> str:
     """
-    Remove all members from a structure.
+    Remove an entire structure from the data type manager.
     
     Args:
-        struct_name: The name of the structure to clear.
-        category: The category path for the structure. Defaults to root.
+        struct_name: The name of the structure to remove.
         
     Returns:
         A status message indicating success or failure.
     """
     data = {"struct_name": struct_name}
-    if category:
-        data["category"] = category
-    return safe_post("clear_struct", data)
+    return safe_post("remove_struct", data)
 
 @mcp.tool()
-def get_struct(name: str, category: str = None) -> dict:
+def undefine_struct_member(struct_name: str, member_name: str) -> str:
+    """
+    Undefine a specific member from an existing structure by name, preserving struct layout.
+    This is the counterpart to define_struct_member for cleaning up struct definitions.
+    The member will be cleared from its offset without affecting other components.
+    
+    Args:
+        struct_name: The name of the structure to modify.
+        member_name: The name of the member to undefine from the structure.
+        
+    Returns:
+        A status message indicating success or failure.
+        
+    Note:
+        - The member is cleared from the structure definition at its offset.
+        - The struct size and placement of other components are preserved (no shifting).
+        - Cleared areas will not appear in get_struct results, consistent with never-defined fields.
+        - Use this to clean up incorrect member definitions while maintaining struct boundaries.
+    """
+    data = {"struct_name": struct_name, "member_name": member_name}
+    return safe_post("undefine_struct_member", data)
+
+@mcp.tool()
+def resize_struct(struct_name: str, new_size: int) -> str:
+    """
+    Resize an existing structure to a new size.
+    This is useful when initial size estimates from malloc analysis prove inaccurate.
+    
+    Args:
+        struct_name: The name of the structure to resize.
+        new_size: The new size for the structure in bytes.
+        
+    Returns:
+        A status message indicating success or failure.
+    """
+    data = {"struct_name": struct_name, "new_size": str(new_size)}
+    return safe_post("resize_struct", data)
+
+@mcp.tool()
+def rename_struct(struct_name: str, new_name: str) -> str:
+    """
+    Rename an existing structure in the data type manager.
+    This is useful for giving structures more meaningful names during analysis.
+    
+    Note: Ghidra automatically updates all references and usages of the structure
+    throughout the program when it is renamed. You do not need to manually update
+    any code or data that uses this structure - the rename is handled transparently.
+    
+    Args:
+        struct_name: The current name of the structure to rename.
+        new_name: The new name for the structure.
+        
+    Returns:
+        A status message indicating success or failure.
+    """
+    data = {"struct_name": struct_name, "new_name": new_name}
+    return safe_post("rename_struct", data)
+
+@mcp.tool()
+def get_struct(name: str) -> dict:
     """
     Get a struct's definition.
     
     Args:
         name: The name of the structure.
-        category: The category path for the structure. Defaults to root.
         
     Returns:
         A dictionary representing the struct, or an error message.
     """
     params = {"name": name}
-    if category:
-        params["category"] = category
-
+    
     response_lines = safe_get("get_struct", params)
     response_str = "\n".join(response_lines)
 

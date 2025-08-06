@@ -45,12 +45,12 @@ public final class GetAllFunctionNames extends Handler {
 	}
 
 	/**
-	 * Generates a paginated response containing all function names in the current
+	 * Generates a paginated response containing all function names with source types in the current
 	 * program.
 	 *
 	 * @param offset the starting index for pagination
 	 * @param limit  the maximum number of function names to return
-	 * @return a string containing the paginated list of function names
+	 * @return a string containing the paginated list of function names with source types
 	 */
 	private String generateResponse(int offset, int limit) {
 		Program program = getCurrentProgram(tool);
@@ -59,7 +59,8 @@ public final class GetAllFunctionNames extends Handler {
 
 		List<String> names = new ArrayList<>();
 		for (Function f : program.getFunctionManager().getFunctions(true)) {
-			names.add(f.getName());
+			String sourceType = f.getSymbol().getSource().toString();
+			names.add(f.getName() + " [" + sourceType + "]");
 		}
 		return paginateList(names, offset, limit);
 	}
